@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: watch-party-prince
+    runtime: docker
+    plan: free
+    dockerfilePath: ./frame-watch-party/Dockerfile
+    dockerContext: ./frame-watch-party
+    healthCheckPath: /health
