@@ -73,7 +73,7 @@ Open **http://localhost:8000**. Camera/microphone access works on localhost. For
 
 The included Dockerfile runs `server_v5.py` and serves the frontend, `/ws`, media compatibility routes and `/rtc-config` from the same origin.
 
-Use one Render instance/process because room state is currently in memory. The service port comes from `PORT` (default `8000`).
+Use one Render instance/process because room state is currently in memory. The Docker image exposes port `10000` and the app uses Render's `PORT` setting; a direct local Python run defaults to `8000`.
 
 If a separately hosted frontend is used, set its WSS backend URL and add that exact frontend origin to `ALLOWED_ORIGINS` on the backend.
 
@@ -106,6 +106,11 @@ Existing synchronization/integration tests remain under `tests/`. The important 
 Room state is in memory, so a backend restart loses current rooms, queues and chat. The WebRTC live lounge is mesh-based and is intended for a small group rather than dozens of simultaneous camera streams. Some networks require TURN even when normal website/WebSocket access works.
 
 Browser autoplay policies can require a user click before remote audio starts; Frame shows an **Enable live audio** control when that happens. Screen-share system audio availability depends on the browser/OS and what the participant selects in the share dialog.
+
+## Student details
+
+- **Name:** Prince Tripathi
+- **Registration No.:** 26BCE2659
 
 ## GitHub submission
 
