@@ -8,7 +8,7 @@ COPY server_v4.py .
 COPY server_v5.py .
 RUN python -m py_compile server_v3.py server_v5.py
 COPY dist ./dist
-ENV PORT=8000
-EXPOSE 8000
+ENV PORT=10000
+EXPOSE 10000
 USER 65534:65534
 CMD ["python", "server_v5.py"]
