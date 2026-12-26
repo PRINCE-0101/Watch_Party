@@ -23,7 +23,7 @@ Frame is a real-time watch-party web app where users create rooms and watch vide
 - **Live camera, voice, and screen sharing:** WebRTC
 - **Deployment packaging:** Docker
 
-## Run locally
+## Run locally with Python
 
 **Prerequisite:** Python 3.12 or newer.
 
@@ -32,7 +32,27 @@ python -m pip install -r frame-watch-party/requirements.txt
 python frame-watch-party/server_v5.py
 ```
 
-Open http://localhost:8000. Create a room in one browser, then join it from another browser or device with the six-character room code. Camera, microphone, and screen-sharing access works on localhost; an internet deployment needs HTTPS for these browser features.
+Open http://localhost:8000. Create a room in one browser, then join it from another browser or device with the six-character room code.
+
+## Run with Docker
+
+**Prerequisite:** Docker with the Compose plugin.
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8000. Stop the app with `Ctrl+C`; run `docker compose down` to remove the container. Local camera, microphone, and screen-sharing features work on localhost.
+
+## Deploy to Render
+
+The root `render.yaml` defines a single Docker web service using the Dockerfile in `frame-watch-party/`.
+
+1. In the Render dashboard, choose **New → Blueprint**.
+2. Connect the `PRINCE-0101/Watch_Party` repository and deploy the Blueprint.
+3. Open the HTTPS URL Render assigns to the service.
+
+The backend reads Render's `PORT` setting and exposes `/health` for health checks. HTTPS is required for camera, microphone, and screen sharing on a hosted site. Keep the service to one instance because room state is stored in memory.
 
 ## Tests
 
@@ -45,11 +65,11 @@ node --test frame-watch-party/tests/sync.test.js
 
 ## Current scope and limitations
 
-Room state is held in memory, so rooms, playlists, and chat are cleared when the backend restarts. Run a single backend instance for a demo. The WebRTC lounge uses a peer-to-peer mesh intended for small groups; some networks may require a TURN server.
+Room state is held in memory, so rooms, playlists, and chat are cleared when the backend restarts. The WebRTC lounge uses a peer-to-peer mesh intended for small groups; some networks may require a TURN server.
 
 The app cannot bypass DRM, login requirements, or a provider's disabled-embedding restrictions. Browser autoplay rules can also require a participant to enable remote audio.
 
-For more setup, architecture, media-source notes, and deployment details, see the [detailed project README](frame-watch-party/README.md).
+The complete source is in [`frame-watch-party/`](frame-watch-party/), with a [downloadable ZIP](frame-watch-party.zip). For architecture and deeper media-source notes, see the [detailed project README](frame-watch-party/README.md).
 
 ## Student details
 
