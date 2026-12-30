@@ -3,7 +3,7 @@ import asyncio,json,statistics,sys,time,platform
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from aiohttp import web,ClientSession
-from server import make_app,rooms,now
+from server_v5 import make_app,rooms,now
 
 async def until(ws, predicate, timeout=4):
     async def read():
@@ -17,6 +17,11 @@ async def main():
     port=site._server.sockets[0].getsockname()[1]
     checks=[];latencies=[]
     async with ClientSession() as session:
+        health=await session.get(f'http://127.0.0.1:{port}/health')
+        assert health.status==200 and (await health.json())['liveLounge'] is True
+        rtc_config=await session.get(f'http://127.0.0.1:{port}/rtc-config')
+        assert rtc_config.status==200 and (await rtc_config.json())['iceServers']
+        checks.append('Production v5 health and ICE config endpoints respond')
         async def join(code=None,token=None):
             ws=await session.ws_connect(f'http://127.0.0.1:{port}/ws')
             await ws.send_json({'type':'join' if code else 'create','code':code,'token':token,'name':'Test viewer'})
@@ -27,6 +32,25 @@ async def main():
         for _ in range(9):
             ws,w=await join(code);clients.append(ws);identities.append(w)
         checks.append('10 concurrent WebSocket clients joined one room')
+        await host.send_json({
+            'type':'rtc-offer','target':identities[1]['id'],'channel':'av',
+            'session':'av-session','sdp':{'type':'offer','sdp':'v=0\\r\\n'},
+        })
+        offered=await until(clients[1],lambda d:d.get('type')=='rtc-offer' and d.get('session')=='av-session')
+        assert offered['from']==welcome['id'] and offered['channel']=='av'
+        await clients[1].send_json({
+            'type':'rtc-answer','target':welcome['id'],'channel':'av',
+            'session':'av-session','sdp':{'type':'answer','sdp':'v=0\\r\\n'},
+        })
+        answered=await until(host,lambda d:d.get('type')=='rtc-answer' and d.get('session')=='av-session')
+        assert answered['from']==identities[1]['id'] and answered['channel']=='av'
+        await host.send_json({
+            'type':'rtc-ice','target':identities[1]['id'],'channel':'screen',
+            'session':'screen-session','candidate':{'candidate':'candidate:1'},
+        })
+        candidate=await until(clients[1],lambda d:d.get('type')=='rtc-ice' and d.get('session')=='screen-session')
+        assert candidate['from']==welcome['id'] and candidate['channel']=='screen'
+        checks.append('Camera/audio offers, answers and screen-share ICE relay to the intended peer')
         await host.send_json({'type':'load','url':'https://example.org/test.mp4','title':'Test'})
         await until(host,lambda d:d['type']=='state' and d['playback']['url'])
         await clients[1].send_json({'type':'play'})
