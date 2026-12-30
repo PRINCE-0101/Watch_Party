@@ -1,5 +1,5 @@
 """Real WebSocket integration + loopback benchmark. No browser simulation claims."""
-import asyncio,json,os,statistics,sys,time,platform
+import asyncio,base64,json,os,statistics,sys,time,platform
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from aiohttp import web,ClientSession
@@ -66,6 +66,40 @@ async def main():
         candidate=await until(clients[1],lambda d:d.get('type')=='rtc-ice' and d.get('session')=='screen-session')
         assert candidate['from']==welcome['id'] and candidate['channel']=='screen'
         checks.append('Camera/audio offers, answers and screen-share ICE relay to the intended peer')
+        # Camera relay is independent of ICE and works for passive room viewers.
+        assert welcome['cameraRelay'] is True
+        guest=clients[1]
+        outsider,_=await join()
+        def frame(label):
+            return 'data:image/jpeg;base64,'+base64.b64encode(b'\xff\xd8'+label+b'\xff\xd9').decode()
+        async def assert_not_received(ws, payload):
+            try:
+                await until(ws,lambda d:d.get('type')=='rtc-camera-frame' and d.get('frame')==payload,timeout=.30)
+            except asyncio.TimeoutError:
+                return
+            raise AssertionError('Unexpected camera frame')
+        first=frame(b'host camera')
+        await host.send_json({'type':'rtc-state','joined':True,'camera':True})
+        await until(host,lambda d:d.get('type')=='state' and d['members'][0]['media']['camera'])
+        await host.send_json({'type':'rtc-camera-frame','frame':first,'from':'spoofed'})
+        got=await until(guest,lambda d:d.get('type')=='rtc-camera-frame')
+        assert got['from']==welcome['id'] and got['frame']==first
+        assert (await until(clients[2],lambda d:d.get('type')=='rtc-camera-frame'))['frame']==first
+        await assert_not_received(outsider,first)
+        await assert_not_received(host,first)
+        second=frame(b'guest camera')
+        await guest.send_json({'type':'rtc-state','joined':True,'camera':True})
+        await until(guest,lambda d:d.get('type')=='state' and any(m['id']==identities[1]['id'] and m['media']['camera'] for m in d['members']))
+        await guest.send_json({'type':'rtc-camera-frame','frame':second})
+        got=await until(host,lambda d:d.get('type')=='rtc-camera-frame')
+        assert got['from']==identities[1]['id'] and got['frame']==second
+        await guest.send_json({'type':'rtc-state','joined':True,'camera':False})
+        await until(host,lambda d:d.get('type')=='state' and not next(m for m in d['members'] if m['id']==identities[1]['id'])['media']['camera'])
+        blocked=frame(b'camera off')
+        await guest.send_json({'type':'rtc-camera-frame','frame':blocked})
+        await assert_not_received(host,blocked)
+        await outsider.close()
+        checks.append('Camera relay reaches host, members and passive viewers; no cross-room, self or camera-off forwarding')
         await host.send_json({'type':'load','url':'https://example.org/test.mp4','title':'Test'})
         await until(host,lambda d:d['type']=='state' and d['playback']['url'])
         await clients[1].send_json({'type':'play'})

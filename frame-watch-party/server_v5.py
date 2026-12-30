@@ -1,5 +1,7 @@
 """Frame v5: stabilized watch-party media proxy plus WebRTC live-lounge signaling."""
 import asyncio
+import base64
+import binascii
 import json
 import os
 import secrets
@@ -93,6 +95,40 @@ async def send_to_member(room, target_id, payload):
     await target['ws'].send_json(payload)
 
 
+# Low-resolution camera fallback over the existing room WebSocket. No frames
+# are retained in room state or logged. Direct WebRTC remains the primary path.
+async def relay_camera_frame(room, member, uid, data):
+    if not member.get('media', {}).get('camera') or not member['media'].get('joined'):
+        return
+    frame = data.get('frame')
+    if not isinstance(frame, str) or not frame.startswith('data:image/jpeg;base64,') or len(frame) > 28000:
+        return
+    stamp = time.monotonic()
+    if stamp - member.get('last_camera_frame', 0) < 0.14:
+        return
+    try:
+        raw = base64.b64decode(frame[23:], validate=True)
+    except (ValueError, binascii.Error):
+        return
+    if not raw.startswith(b'\xff\xd8') or not raw.endswith(b'\xff\xd9'):
+        return
+    member['last_camera_frame'] = stamp
+    payload = json.dumps({'type': 'rtc-camera-frame', 'from': uid, 'frame': frame})
+    async def deliver(peer):
+        peer_ws = peer['ws']
+        transport = peer.get('transport')
+        if not peer_ws or peer_ws.closed or not transport or transport.is_closing():
+            return
+        # Drop frames for slow connections instead of queuing stale video.
+        if transport.get_write_buffer_size() > 65536:
+            return
+        try:
+            await asyncio.wait_for(peer_ws.send_str(payload), timeout=0.20)
+        except (ConnectionError, asyncio.TimeoutError, RuntimeError):
+            pass
+    await asyncio.gather(*(deliver(peer) for key, peer in list(room['members'].items()) if key != uid))
+
+
 def valid_signal_description(value):
     return (
         isinstance(value, dict)
@@ -171,15 +207,22 @@ async def socket(request):
                         room['members'][uid] = member
 
                     member['left'] = None
+                    member['transport'] = request.transport
+                    member['media'] = default_media_state()
                     if room['host'] not in room['members']:
                         room['host'] = uid
-                    await ws.send_json({'type': 'welcome', 'id': uid, 'token': member['token'], 'code': room['code']})
+                    await ws.send_json({'type': 'welcome', 'id': uid, 'token': member['token'], 'code': room['code'], 'cameraRelay': True})
 
                 elif not room:
                     fail('Join a room first')
 
                 elif action == 'sync':
                     await ws.send_json(snapshot(room))
+                    continue
+
+                elif action == 'rtc-camera-frame':
+                    if member['ws'] is ws:
+                        await relay_camera_frame(room, member, uid, data)
                     continue
 
                 elif action in ('rtc-offer', 'rtc-answer', 'rtc-ice'):
@@ -358,6 +401,7 @@ async def socket(request):
     finally:
         if room and member and member['ws'] is ws:
             member['ws'] = None
+            member['transport'] = None
             member['left'] = now()
             member['media'] = default_media_state()
             if room.get('spotlight') == uid:
@@ -407,7 +451,7 @@ async def index(request):
 
 
 async def health(request):
-    return web.json_response({'ok': True, 'rooms': len(rooms), 'liveLounge': True})
+    return web.json_response({'ok': True, 'rooms': len(rooms), 'liveLounge': True, 'cameraRelay': True})
 
 
 async def rtc_config(request):
