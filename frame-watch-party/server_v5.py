@@ -417,9 +417,10 @@ async def rtc_config(request):
             'stun:stun1.l.google.com:19302',
         ]
     }]
-    turn_url = clean(os.environ.get('TURN_URL'), 500)
-    if turn_url:
-        turn = {'urls': turn_url}
+    turn_urls = [clean(value, 500) for value in os.environ.get('TURN_URL', '').split(',')]
+    turn_urls = [value for value in turn_urls if value]
+    if turn_urls:
+        turn = {'urls': turn_urls if len(turn_urls) > 1 else turn_urls[0]}
         username = clean(os.environ.get('TURN_USERNAME'), 200)
         credential = clean(os.environ.get('TURN_CREDENTIAL'), 500)
         if username:
