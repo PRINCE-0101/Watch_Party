@@ -1,5 +1,5 @@
 """Real WebSocket integration + loopback benchmark. No browser simulation claims."""
-import asyncio,json,statistics,sys,time,platform
+import asyncio,json,os,statistics,sys,time,platform
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from aiohttp import web,ClientSession
@@ -22,6 +22,21 @@ async def main():
         rtc_config=await session.get(f'http://127.0.0.1:{port}/rtc-config')
         assert rtc_config.status==200 and (await rtc_config.json())['iceServers']
         checks.append('Production v5 health and ICE config endpoints respond')
+        turn_keys=('TURN_URL','TURN_USERNAME','TURN_CREDENTIAL')
+        previous_turn={key:os.environ.get(key) for key in turn_keys}
+        try:
+            os.environ['TURN_URL']='turn:relay.example:80,turns:relay.example:443?transport=tcp'
+            os.environ['TURN_USERNAME']='test-user'
+            os.environ['TURN_CREDENTIAL']='test-credential'
+            configured=await session.get(f'http://127.0.0.1:{port}/rtc-config')
+            ice_servers=(await configured.json())['iceServers']
+            assert ice_servers[-1]['urls']==['turn:relay.example:80','turns:relay.example:443?transport=tcp']
+            assert ice_servers[-1]['username']=='test-user' and ice_servers[-1]['credential']=='test-credential'
+        finally:
+            for key,value in previous_turn.items():
+                if value is None: os.environ.pop(key,None)
+                else: os.environ[key]=value
+        checks.append('Multiple TURN transports and credentials appear in ICE config')
         async def join(code=None,token=None):
             ws=await session.ws_connect(f'http://127.0.0.1:{port}/ws')
             await ws.send_json({'type':'join' if code else 'create','code':code,'token':token,'name':'Test viewer'})
